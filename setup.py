@@ -37,7 +37,8 @@ setup(
         "geoip2 >= 2.3.0",
         "maxminddb <2.0.0",
         "mongokit >= 0.9.0",
-        "netaddr >= 0.7.10",
+        # netaddr 0.10.0 removed netaddr.ip.IPV4_PRIVATE.
+        "netaddr >= 0.7.10, < 0.10.0",
         "pandas >= 0.16.2",  # TODO: test with 0.19.1
         "progressbar >=2.3-dev",
         "pycrypto >= 2.6",
