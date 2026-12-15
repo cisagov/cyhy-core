@@ -132,6 +132,8 @@ def main():
     }
     # List of unresolvable hostnames that may need to be investigated
     unresolvable_hostnames = []
+    # Hostnames that resolve to special-purpose IP addresses, which are skipped
+    special_ip_hostnames = []
 
     try:
         db = database.db_from_config(args["--section"], args["--config-file"])
@@ -203,6 +205,24 @@ def main():
                 )
                 if not ip_set:
                     unresolvable_hostnames.append(hostname)
+
+                # CyHy never scans these addresses, so treat the hostname as not
+                # resolving to them (#186).
+                special_ips = {}
+                for ip in ip_set:
+                    special_ranges = util.get_special_ranges(ip)
+                    if special_ranges:
+                        special_ips[ip] = special_ranges
+                if special_ips:
+                    for ip in sorted(special_ips):
+                        print(
+                            "    Warning: Skipping %s, which is in a special-purpose range (%s)"
+                            % (ip, ", ".join(special_ips[ip]))
+                        )
+                    special_ip_hostnames.append(
+                        {"hostname": hostname, "owner": r["_id"], "ips": special_ips}
+                    )
+                    ip_set -= set(special_ips)
 
                 for ip in ip_set:
                     print("    " + str(ip)),
@@ -294,12 +314,11 @@ def main():
                         )
 
                         # Close all open tickets with this ip and hostname
-                        closed_count = close_tickets(
-                            db,
-                            host.ip,
-                            hostname,
-                            "Hostname no longer resolves to this IP address",
-                        )
+                        if host.ip in special_ips:
+                            reason = "Hostname resolves to this IP address, which is in a special-purpose range"
+                        else:
+                            reason = "Hostname no longer resolves to this IP address"
+                        closed_count = close_tickets(db, host.ip, hostname, reason)
                         print(
                             "  %d tickets documents closed for %s[%s]"
                             % (closed_count, host.ip, hostname)
@@ -331,6 +350,24 @@ def main():
         print("(excludes DNS timeouts and unknown DNS exceptions):")
         for hostname in sorted(unresolvable_hostnames):
             print("  %s" % hostname)
+
+        print(
+            "\nHostnames that resolve to special-purpose IPv4 addresses - %d occurrences"
+            % len(special_ip_hostnames)
+        )
+        print("(those addresses are skipped):")
+        for entry in sorted(special_ip_hostnames, key=lambda e: e["hostname"]):
+            print(
+                "  %s (%s): %s"
+                % (
+                    entry["hostname"],
+                    entry["owner"],
+                    ", ".join(
+                        "%s (%s)" % (ip, ", ".join(ranges))
+                        for ip, ranges in sorted(entry["ips"].items())
+                    ),
+                )
+            )
 
         print("\nDNS exceptions encountered during processing:")
         for exception_type, entries in dns_exceptions.items():
