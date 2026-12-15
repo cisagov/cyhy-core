@@ -122,7 +122,7 @@ def clear_latest_flags(db, ip, hostname):
 
 
 def main():
-    args = docopt(__doc__, version="v1.0.5")
+    args = docopt(__doc__, version="v1.0.6")
 
     # Dictionary to track certain DNS exceptions encountered during processing
     dns_exceptions = {
