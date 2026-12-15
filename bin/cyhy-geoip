@@ -21,33 +21,13 @@ Options:
 import logging
 
 from docopt import docopt
-from netaddr import ip, IPAddress, IPNetwork, IPRange, IPSet
+from netaddr import IPAddress, IPSet
 from netaddr.core import AddrFormatError
 import pymongo
 
 from cyhy.core.geoloc import GeoLocDB
 from cyhy.db import database
 from cyhy.util import util
-
-
-def munge(network_list):
-    """Munges a tuple or list of IPNetwork and IPRange objects into a single IPSet.
-
-    Args:
-        network_list: A Python tuple or list containing IPNetwork and IPRange objects.
-
-    Returns:
-        An IPSet corresponding to the Python tuple or list that was passed in.
-    """
-    fixed_list = []
-    for net in network_list:
-        # IPSet doesn't like it when an IPRange appears in the tuple
-        # or list in its constructor.  It only likes IPNetworks.
-        if isinstance(net, IPRange):
-            fixed_list.extend(net.cidrs())
-        else:
-            fixed_list.append(net)
-    return IPSet(fixed_list)
 
 
 # How often do we output progress (every UPDATE_INCREMENT documents)
@@ -57,17 +37,6 @@ UPDATE_INCREMENT = 100000
 logger = logging.getLogger("cyhy-geoip")
 LOG_FILE = "/var/log/cyhy/geoip.log"
 DEFAULT_LOGGER_LEVEL = logging.INFO
-
-# Only IPV4_LOOPBACK and IPV4_RESERVED need to be munged, since the
-# others are not lists or tuples
-SPECIAL_RANGES = {
-    "IPv4 Loopback": IPSet(ip.IPV4_LOOPBACK),
-    "IPv4 Private": munge(ip.IPV4_PRIVATE),
-    "IPv4 Link Local": IPSet(ip.IPV4_LINK_LOCAL),
-    "IPv4 Multicast": IPSet(ip.IPV4_MULTICAST),
-    "IPv4 6 to 4": IPSet(ip.IPV4_6TO4),
-    "IPv4 Reserved": munge(ip.IPV4_RESERVED),
-}
 
 
 def logging_setup(debug_logging):
@@ -82,7 +51,7 @@ def logging_setup(debug_logging):
 
 def get_special_intersections(cidrs):
     results = dict()  # {request: IPSet of intersections}
-    for description, special_set in SPECIAL_RANGES.items():
+    for description, special_set in util.SPECIAL_RANGES.items():
         intersection = special_set & cidrs
         if intersection:
             results[description] = intersection

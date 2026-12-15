@@ -19,6 +19,8 @@ __all__ = [
     "utcnow",
     "warn_and_confirm",
     "parse_domains",
+    "SPECIAL_RANGES",
+    "get_special_ranges",
 ]
 
 # Standard Python Libraries
@@ -304,3 +306,52 @@ def parse_domains(domains):
         else:
             valid_domains.add(d.lower())
     return valid_domains, invalid_domains
+
+
+def _munge(network_list):
+    """Munges a tuple or list of IPNetwork and IPRange objects into a single IPSet.
+
+    Args:
+        network_list: A Python tuple or list containing IPNetwork and IPRange objects.
+
+    Returns:
+        An IPSet corresponding to the Python tuple or list that was passed in.
+    """
+    fixed_list = []
+    for net in network_list:
+        # IPSet doesn't like it when an IPRange appears in the tuple
+        # or list in its constructor.  It only likes IPNetworks.
+        if isinstance(net, netaddr.IPRange):
+            fixed_list.extend(net.cidrs())
+        else:
+            fixed_list.append(net)
+    return netaddr.IPSet(fixed_list)
+
+
+# Only IPV4_PRIVATE and IPV4_RESERVED need to be munged, since the
+# others are not lists or tuples
+SPECIAL_RANGES = {
+    "IPv4 Loopback": netaddr.IPSet(netaddr.ip.IPV4_LOOPBACK),
+    "IPv4 Private": _munge(netaddr.ip.IPV4_PRIVATE),
+    "IPv4 Link Local": netaddr.IPSet(netaddr.ip.IPV4_LINK_LOCAL),
+    "IPv4 Multicast": netaddr.IPSet(netaddr.ip.IPV4_MULTICAST),
+    "IPv4 6 to 4": netaddr.IPSet(netaddr.ip.IPV4_6TO4),
+    "IPv4 Reserved": _munge(netaddr.ip.IPV4_RESERVED),
+}
+
+
+def get_special_ranges(ip):
+    """Return the descriptions of the special ranges that contain an address.
+
+    Args:
+        ip (netaddr.IPAddress): The address to look up.
+
+    Returns:
+        list: The sorted descriptions, from SPECIAL_RANGES, of every range
+            containing the address.  Empty if no range contains it.
+    """
+    return sorted(
+        description
+        for description, special_set in SPECIAL_RANGES.items()
+        if ip in special_set
+    )
