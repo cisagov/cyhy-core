@@ -1,4 +1,5 @@
 # built-in python libraries
+import collections
 import contextlib
 import imp
 import os
@@ -131,9 +132,8 @@ class Sync(object):
         return after.split("\n\n", 1)[0].splitlines()[2:]
 
 
-@pytest.fixture
-def sync(database, monkeypatch):
-    """Run cyhy-domainsync over hostnames resolving to special-purpose addresses."""
+def seed(database):
+    """Store the hostnames, host documents and tickets the runs start from."""
     for collection in ALL_COLLECTIONS:
         database[collection].remove()
     save_request(database, DEFAULT_OWNER, [])
@@ -141,11 +141,14 @@ def sync(database, monkeypatch):
     save_host(database, LOOPBACK_IP, LOOPBACK_DOMAIN)
     save_host(database, OLD_PUBLIC_IP, MOVED_DOMAIN)
     save_latest_scans(database, LOOPBACK_IP, LOOPBACK_DOMAIN)
-    tickets = {
+    return {
         "loopback": save_ticket(database, LOOPBACK_IP, LOOPBACK_DOMAIN),
         "moved": save_ticket(database, OLD_PUBLIC_IP, MOVED_DOMAIN),
     }
 
+
+def run_domainsync(database, monkeypatch):
+    """Run cyhy-domainsync, returning everything it printed."""
     monkeypatch.setattr(sys, "argv", ["cyhy-domainsync"])
     monkeypatch.setattr(
         cyhy_domainsync.database, "db_from_config", lambda *args: database
@@ -158,7 +161,40 @@ def sync(database, monkeypatch):
     monkeypatch.setattr(cyhy_domainsync.logging, "exception", reraise)
     with captured_stdout() as out:
         cyhy_domainsync.main()
-    return Sync(database, tickets, out.getvalue())
+    return out.getvalue()
+
+
+@pytest.fixture
+def sync(database, monkeypatch):
+    """Run cyhy-domainsync over hostnames resolving to special-purpose addresses."""
+    tickets = seed(database)
+    return Sync(database, tickets, run_domainsync(database, monkeypatch))
+
+
+InterruptedSync = collections.namedtuple(
+    "InterruptedSync", ["hostnames_after_failure", "rerun"]
+)
+
+
+@pytest.fixture
+def interrupted_sync(database, monkeypatch):
+    """Run cyhy-domainsync with ticket closure failing, then run it again."""
+    tickets = seed(database)
+    real_close_tickets = cyhy_domainsync.close_tickets
+
+    def fail(*args):
+        raise RuntimeError("simulated ticket closure failure")
+
+    monkeypatch.setattr(cyhy_domainsync, "close_tickets", fail)
+    with pytest.raises(RuntimeError):
+        run_domainsync(database, monkeypatch)
+    hostnames_after_failure = database.hosts.find_one({"_id": long(LOOPBACK_IP)})[
+        "hostnames"
+    ]
+
+    monkeypatch.setattr(cyhy_domainsync, "close_tickets", real_close_tickets)
+    rerun = Sync(database, tickets, run_domainsync(database, monkeypatch))
+    return InterruptedSync(hostnames_after_failure, rerun)
 
 
 class TestSpecialPurposeAddresses:
@@ -213,3 +249,18 @@ class TestSpecialPurposeAddresses:
 
     def test_not_listed_as_unresolvable(self, sync):
         assert sync.section("Hostnames that do not resolve to any IPv4 addresses") == []
+
+
+class TestInterruptedCleanup:
+    def test_hostname_kept_until_tickets_closed(self, interrupted_sync):
+        assert interrupted_sync.hostnames_after_failure == [
+            {"hostname": LOOPBACK_DOMAIN, "owner": OWNER}
+        ]
+
+    def test_rerun_closes_tickets(self, interrupted_sync):
+        assert interrupted_sync.rerun.closed_events("loopback") == [
+            "Hostname resolves to this IP address, which is in a special-purpose range"
+        ]
+
+    def test_rerun_detaches_hostname(self, interrupted_sync):
+        assert interrupted_sync.rerun.host(LOOPBACK_IP) is None
