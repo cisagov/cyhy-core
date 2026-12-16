@@ -9,7 +9,7 @@
 #   docker compose up --detach --wait
 #
 # ...and tear it down, discarding its data, with:
-#   docker compose down
+#   docker compose down --volumes
 services:
   mongodb:
     # Allows "docker compose up --wait" to block until MongoDB is ready to
@@ -27,8 +27,8 @@ services:
     # MongoDB 3.6 is used because this project depends on the pymongo 2.x
     # client (see setup.py), which predates newer MongoDB releases.
     image: docker.io/library/mongo:3.6
-    # No volume is configured, so the database is discarded when the container
-    # is removed.  The test suite creates whatever documents it needs.
+    # The image keeps its data in anonymous volumes, which "docker compose down
+    # --volumes" removes.  The test suite creates whatever documents it needs.
     ports:
       # Publishing on 27037 avoids colliding with a MongoDB instance -- or an
       # SSH tunnel to a production database -- already listening on the
