@@ -17,16 +17,16 @@ cyhy_domain = imp.load_source(
 
 OWNER = "OWNER"
 
-PUBLIC_DOMAIN = "public.gov"
 LOOPBACK_DOMAIN = "loopback.gov"
 # Resolves to a public address as well as a private one.
 MIXED_DOMAIN = "mixed.gov"
+PUBLIC_DOMAIN = "public.gov"
 
 # get_ipv4_addresses() is mocked, so nothing is sent to these addresses.
 RESOLUTIONS = {
-    PUBLIC_DOMAIN: {ip("8.8.8.8")},
     LOOPBACK_DOMAIN: {ip("127.0.0.1")},
     MIXED_DOMAIN: {ip("8.8.8.8"), ip("10.0.0.1")},
+    PUBLIC_DOMAIN: {ip("8.8.8.8")},
 }
 
 
