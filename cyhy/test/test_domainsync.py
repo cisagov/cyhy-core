@@ -85,10 +85,10 @@ def save_latest_scans(database, ip_address, hostname):
     for collection in SCAN_COLLECTIONS:
         database[collection].insert(
             {
-                "ip_int": long(ip_address),
                 "hostname": hostname,
-                "owner": OWNER,
+                "ip_int": long(ip_address),
                 "latest": True,
+                "owner": OWNER,
             }
         )
 
