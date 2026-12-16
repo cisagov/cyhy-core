@@ -20,6 +20,7 @@ __all__ = [
     "warn_and_confirm",
     "parse_domains",
     "SPECIAL_RANGES",
+    "get_special_intersections",
     "get_special_ranges",
 ]
 
@@ -338,6 +339,24 @@ SPECIAL_RANGES = {
     "IPv4 Private": _munge(netaddr.ip.IPV4_PRIVATE),
     "IPv4 Reserved": _munge(netaddr.ip.IPV4_RESERVED),
 }
+
+
+def get_special_intersections(cidrs):
+    """Return the parts of a set of addresses that fall in each special range.
+
+    Args:
+        cidrs (netaddr.IPSet): The addresses to check.
+
+    Returns:
+        dict: Maps the description of each range in SPECIAL_RANGES that
+            intersects cidrs to an IPSet of that intersection.
+    """
+    results = {}
+    for description, special_set in SPECIAL_RANGES.items():
+        intersection = special_set & cidrs
+        if intersection:
+            results[description] = intersection
+    return results
 
 
 def get_special_ranges(ip):
