@@ -220,7 +220,7 @@ def main():
                             % (ip, ", ".join(special_ips[ip]))
                         )
                     special_ip_hostnames.append(
-                        {"hostname": hostname, "owner": r["_id"], "ips": special_ips}
+                        {"hostname": hostname, "ips": special_ips, "owner": r["_id"]}
                     )
                     ip_set -= set(special_ips)
 
