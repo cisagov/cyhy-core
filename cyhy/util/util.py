@@ -331,11 +331,11 @@ def _munge(network_list):
 # Only IPV4_PRIVATE and IPV4_RESERVED need to be munged, since the
 # others are not lists or tuples
 SPECIAL_RANGES = {
-    "IPv4 Loopback": netaddr.IPSet(netaddr.ip.IPV4_LOOPBACK),
-    "IPv4 Private": _munge(netaddr.ip.IPV4_PRIVATE),
-    "IPv4 Link Local": netaddr.IPSet(netaddr.ip.IPV4_LINK_LOCAL),
-    "IPv4 Multicast": netaddr.IPSet(netaddr.ip.IPV4_MULTICAST),
     "IPv4 6 to 4": netaddr.IPSet(netaddr.ip.IPV4_6TO4),
+    "IPv4 Link Local": netaddr.IPSet(netaddr.ip.IPV4_LINK_LOCAL),
+    "IPv4 Loopback": netaddr.IPSet(netaddr.ip.IPV4_LOOPBACK),
+    "IPv4 Multicast": netaddr.IPSet(netaddr.ip.IPV4_MULTICAST),
+    "IPv4 Private": _munge(netaddr.ip.IPV4_PRIVATE),
     "IPv4 Reserved": _munge(netaddr.ip.IPV4_RESERVED),
 }
 
