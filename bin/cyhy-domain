@@ -36,6 +36,7 @@ from netaddr import IPAddress
 
 # cisagov Libraries
 from cyhy.core.common import *
+from cyhy.core.geoloc import GeoLocDB
 from cyhy.db import CHDatabase, database
 from cyhy.util import util
 
@@ -93,9 +94,11 @@ def get_ipv4_addresses(hostname):
 
 def add(db, owner, domains, disallow_owned_ips, allow_non_resolved):
     domain_owners = get_existing_domains_and_owners(db)
+    geo_loc_db = GeoLocDB()
 
     owned_domains = []
     resolves_to_owned_ip_domains = []
+    resolves_to_restricted_ip_domains = []
     resolves_to_special_ip_domains = []
     unresolvable_domains = []
 
@@ -134,6 +137,23 @@ def add(db, owner, domains, disallow_owned_ips, allow_non_resolved):
             resolves_to_special_ip_domains.append(d)
             continue
 
+        # Nor addresses in restricted countries (#188).
+        restricted_ips = {}
+        for ip in domain_ips:
+            country = geo_loc_db.check_restricted_ip(ip)
+            if country:
+                restricted_ips[ip] = country
+        if restricted_ips:
+            domain_problem = True
+            for ip in sorted(restricted_ips):
+                print "ERROR - %s resolves to IP %s in a restricted country (%s)" % (
+                    d,
+                    ip,
+                    restricted_ips[ip],
+                )
+            resolves_to_restricted_ip_domains.append(d)
+            continue
+
         # If --no-owned option was specified, check if any resolved IPs for this
         # domain are already owned by a CyHy entity other than the DEFAULT_OWNER
         # and if so, do not add the domain.
@@ -164,6 +184,10 @@ def add(db, owner, domains, disallow_owned_ips, allow_non_resolved):
         if resolves_to_special_ip_domains:
             print "\nDomains that resolve to an IP in a special-purpose range:"
             for d in sorted(resolves_to_special_ip_domains):
+                print d
+        if resolves_to_restricted_ip_domains:
+            print "\nDomains that resolve to an IP in a restricted country:"
+            for d in sorted(resolves_to_restricted_ip_domains):
                 print d
         if resolves_to_owned_ip_domains:
             print "\nDomains that resolve to an IP already owned by a CyHy entity:"
