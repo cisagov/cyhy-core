@@ -150,11 +150,11 @@ def main():
         "NoNameservers": [],
         "Timeout": [],
     }
-    # List of unresolvable hostnames that may need to be investigated
-    unresolvable_hostnames = []
     # Hostnames that resolve to IP addresses that are skipped
     restricted_ip_hostnames = []
     special_ip_hostnames = []
+    # List of unresolvable hostnames that may need to be investigated
+    unresolvable_hostnames = []
 
     try:
         db = database.db_from_config(args["--section"], args["--config-file"])
