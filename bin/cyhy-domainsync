@@ -290,11 +290,6 @@ def main():
                     # If the hostdoc ip is not in the ip_set, remove the domain from the list of owners
                     if host.ip not in ip_set:
                         print("  Removing " + hostname + " from " + str(host.ip))
-                        host["hostnames"] = [
-                            i for i in host["hostnames"] if i["hostname"] != hostname
-                        ]
-                        host.save()
-
                         # Clear the latest flag on now-defunct scan docs for this
                         # ip and hostname so the removed domain no longer shows
                         # up in customer reports
@@ -323,6 +318,13 @@ def main():
                             "  %d tickets documents closed for %s[%s]"
                             % (closed_count, host.ip, hostname)
                         )
+
+                        # Detach the hostname last, since its entry is how a re-run
+                        # finds this host to finish the cleanup above.
+                        host["hostnames"] = [
+                            i for i in host["hostnames"] if i["hostname"] != hostname
+                        ]
+                        host.save()
 
         # Find all the Default Owner HostDocs that don't have any hostnames, and
         # print out how many were deleted
