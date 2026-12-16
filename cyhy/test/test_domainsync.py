@@ -20,23 +20,23 @@ cyhy_domainsync = imp.load_source(
 
 OWNER = "OWNER"
 
+# Already attached to a host document for the loopback address.
+LOOPBACK_DOMAIN = "loopback.gov"
 # Resolves to a public address and the loopback address, neither of which has a
 # host document yet.
 MIXED_DOMAIN = "mixed.gov"
-# Already attached to a host document for the loopback address.
-LOOPBACK_DOMAIN = "loopback.gov"
 # Attached to a public address, but now resolves to a private one.
 MOVED_DOMAIN = "moved.gov"
 
 # get_ipv4_addresses() is mocked, so nothing is sent to these addresses.
-PUBLIC_IP = ip("8.8.8.8")
-OLD_PUBLIC_IP = ip("8.8.4.4")
 LOOPBACK_IP = ip("127.0.0.1")
+OLD_PUBLIC_IP = ip("8.8.4.4")
 PRIVATE_IP = ip("10.0.0.1")
+PUBLIC_IP = ip("8.8.8.8")
 
 RESOLUTIONS = {
-    MIXED_DOMAIN: {PUBLIC_IP, LOOPBACK_IP},
     LOOPBACK_DOMAIN: {LOOPBACK_IP},
+    MIXED_DOMAIN: {PUBLIC_IP, LOOPBACK_IP},
     MOVED_DOMAIN: {PRIVATE_IP},
 }
 
