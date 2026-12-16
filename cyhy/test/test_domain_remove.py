@@ -34,7 +34,6 @@ KEPT_DOMAIN = "kept.gov"
 # Removed in the same command as DOMAIN, resolving to a different IP address.
 SECOND_DOMAIN = "second.gov"
 
-
 # Carries DOMAIN in its host document.
 IP_CARRIED = ip("10.0.0.1")
 # Carries SECOND_DOMAIN, not DOMAIN.
