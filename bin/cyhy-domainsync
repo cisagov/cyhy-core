@@ -121,6 +121,26 @@ def clear_latest_flags(db, ip, hostname):
     return modified
 
 
+def print_skipped_hostnames(description, entries):
+    """Print the summary section listing hostnames whose addresses were skipped."""
+    print(
+        "\nHostnames that resolve to %s - %d occurrences" % (description, len(entries))
+    )
+    print("(those addresses are skipped):")
+    for entry in sorted(entries, key=lambda e: e["hostname"]):
+        print(
+            "  %s (%s): %s"
+            % (
+                entry["hostname"],
+                entry["owner"],
+                ", ".join(
+                    "%s (%s)" % (ip, label)
+                    for ip, label in sorted(entry["ips"].items())
+                ),
+            )
+        )
+
+
 def main():
     args = docopt(__doc__, version="v1.0.6")
 
@@ -130,10 +150,11 @@ def main():
         "NoNameservers": [],
         "Timeout": [],
     }
+    # Hostnames that resolve to IP addresses that are skipped
+    restricted_ip_hostnames = []
+    special_ip_hostnames = []
     # List of unresolvable hostnames that may need to be investigated
     unresolvable_hostnames = []
-    # Hostnames that resolve to special-purpose IP addresses, which are skipped
-    special_ip_hostnames = []
 
     try:
         db = database.db_from_config(args["--section"], args["--config-file"])
@@ -212,17 +233,36 @@ def main():
                 for ip in ip_set:
                     special_ranges = util.get_special_ranges(ip)
                     if special_ranges:
-                        special_ips[ip] = special_ranges
+                        special_ips[ip] = ", ".join(special_ranges)
                 if special_ips:
                     for ip in sorted(special_ips):
                         print(
                             "    Warning: Skipping %s, which is in a special-purpose range (%s)"
-                            % (ip, ", ".join(special_ips[ip]))
+                            % (ip, special_ips[ip])
                         )
                     special_ip_hostnames.append(
                         {"hostname": hostname, "ips": special_ips, "owner": r["_id"]}
                     )
                     ip_set -= set(special_ips)
+
+                # Likewise for addresses in restricted countries (#188).  This
+                # follows the check above, since the geolocation database has no
+                # entries for special-purpose addresses.
+                restricted_ips = {}
+                for ip in ip_set:
+                    country = geo_loc_db.check_restricted_ip(ip)
+                    if country:
+                        restricted_ips[ip] = country
+                if restricted_ips:
+                    for ip in sorted(restricted_ips):
+                        print(
+                            "    Warning: Skipping %s, which is in a restricted country (%s)"
+                            % (ip, restricted_ips[ip])
+                        )
+                    restricted_ip_hostnames.append(
+                        {"hostname": hostname, "ips": restricted_ips, "owner": r["_id"]}
+                    )
+                    ip_set -= set(restricted_ips)
 
                 for ip in ip_set:
                     print("    " + str(ip)),
@@ -311,6 +351,8 @@ def main():
                         # Close all open tickets with this ip and hostname
                         if host.ip in special_ips:
                             reason = "Hostname resolves to this IP address, which is in a special-purpose range"
+                        elif host.ip in restricted_ips:
+                            reason = "Hostname resolves to this IP address, which is in a restricted country"
                         else:
                             reason = "Hostname no longer resolves to this IP address"
                         closed_count = close_tickets(db, host.ip, hostname, reason)
@@ -353,23 +395,10 @@ def main():
         for hostname in sorted(unresolvable_hostnames):
             print("  %s" % hostname)
 
-        print(
-            "\nHostnames that resolve to special-purpose IPv4 addresses - %d occurrences"
-            % len(special_ip_hostnames)
+        print_skipped_hostnames("special-purpose IPv4 addresses", special_ip_hostnames)
+        print_skipped_hostnames(
+            "IPv4 addresses in restricted countries", restricted_ip_hostnames
         )
-        print("(those addresses are skipped):")
-        for entry in sorted(special_ip_hostnames, key=lambda e: e["hostname"]):
-            print(
-                "  %s (%s): %s"
-                % (
-                    entry["hostname"],
-                    entry["owner"],
-                    ", ".join(
-                        "%s (%s)" % (ip, ", ".join(ranges))
-                        for ip, ranges in sorted(entry["ips"].items())
-                    ),
-                )
-            )
 
         print("\nDNS exceptions encountered during processing:")
         for exception_type, entries in dns_exceptions.items():

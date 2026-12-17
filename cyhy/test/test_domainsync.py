@@ -23,22 +23,33 @@ OWNER = "OWNER"
 
 # Already attached to a host document for the loopback address.
 LOOPBACK_DOMAIN = "loopback.gov"
-# Resolves to a public address and the loopback address, neither of which has a
-# host document yet.
+# Resolves to a public address, the loopback address, and an address in a
+# restricted country, none of which has a host document yet.
 MIXED_DOMAIN = "mixed.gov"
 # Attached to a public address, but now resolves to a private one.
 MOVED_DOMAIN = "moved.gov"
+# Already attached to a host document for an address in a restricted country.
+RESTRICTED_DOMAIN = "restricted.gov"
 
 # get_ipv4_addresses() is mocked, so nothing is sent to these addresses.
 LOOPBACK_IP = ip("127.0.0.1")
+NEW_RESTRICTED_IP = ip("1.2.3.5")
 OLD_PUBLIC_IP = ip("8.8.4.4")
 PRIVATE_IP = ip("10.0.0.1")
 PUBLIC_IP = ip("8.8.8.8")
+RESTRICTED_IP = ip("1.2.3.4")
 
 RESOLUTIONS = {
     LOOPBACK_DOMAIN: {LOOPBACK_IP},
-    MIXED_DOMAIN: {PUBLIC_IP, LOOPBACK_IP},
+    MIXED_DOMAIN: {PUBLIC_IP, LOOPBACK_IP, NEW_RESTRICTED_IP},
     MOVED_DOMAIN: {PRIVATE_IP},
+    RESTRICTED_DOMAIN: {RESTRICTED_IP},
+}
+
+# What FakeGeoLocDB reports for the addresses in restricted countries.
+RESTRICTED_COUNTRIES = {
+    NEW_RESTRICTED_IP: "Cuba",
+    RESTRICTED_IP: "Russia",
 }
 
 SCAN_COLLECTIONS = ("host_scans", "port_scans", "vuln_scans")
@@ -47,6 +58,13 @@ ALL_COLLECTIONS = ("hosts", "requests", "tallies", "tickets") + SCAN_COLLECTIONS
 
 class FakeGeoLocDB(object):
     """Stands in for GeoLocDB, which needs a MaxMind database installed."""
+
+    # Every address passed to check_restricted_ip() by any instance.
+    checked_ips = []
+
+    def check_restricted_ip(self, ip_address):
+        FakeGeoLocDB.checked_ips.append(ip_address)
+        return RESTRICTED_COUNTRIES.get(ip_address, "")
 
     def lookup(self, ip_address):
         return (0.0, 0.0)
@@ -140,10 +158,13 @@ def seed(database):
     save_request(database, OWNER, RESOLUTIONS.keys())
     save_host(database, LOOPBACK_IP, LOOPBACK_DOMAIN)
     save_host(database, OLD_PUBLIC_IP, MOVED_DOMAIN)
+    save_host(database, RESTRICTED_IP, RESTRICTED_DOMAIN)
     save_latest_scans(database, LOOPBACK_IP, LOOPBACK_DOMAIN)
+    save_latest_scans(database, RESTRICTED_IP, RESTRICTED_DOMAIN)
     return {
         "loopback": save_ticket(database, LOOPBACK_IP, LOOPBACK_DOMAIN),
         "moved": save_ticket(database, OLD_PUBLIC_IP, MOVED_DOMAIN),
+        "restricted": save_ticket(database, RESTRICTED_IP, RESTRICTED_DOMAIN),
     }
 
 
@@ -154,6 +175,7 @@ def run_domainsync(database, monkeypatch):
         cyhy_domainsync.database, "db_from_config", lambda *args: database
     )
     monkeypatch.setattr(cyhy_domainsync, "GeoLocDB", FakeGeoLocDB)
+    monkeypatch.setattr(FakeGeoLocDB, "checked_ips", [])
     monkeypatch.setattr(
         cyhy_domainsync, "get_ipv4_addresses", lambda h: set(RESOLUTIONS[h])
     )
@@ -218,7 +240,12 @@ class TestSpecialPurposeAddresses:
 
     def test_existing_special_address_latest_flags_cleared(self, sync):
         for collection in SCAN_COLLECTIONS:
-            assert sync.db[collection].find({"latest": True}).count() == 0
+            assert (
+                sync.db[collection]
+                .find({"latest": True, "ip_int": long(LOOPBACK_IP)})
+                .count()
+                == 0
+            )
 
     def test_moved_hostname_detached_from_old_address(self, sync):
         assert sync.host(OLD_PUBLIC_IP) is None
@@ -249,6 +276,50 @@ class TestSpecialPurposeAddresses:
 
     def test_not_listed_as_unresolvable(self, sync):
         assert sync.section("Hostnames that do not resolve to any IPv4 addresses") == []
+
+
+class TestRestrictedCountries:
+    def test_no_host_created_for_restricted_address(self, sync):
+        assert sync.host(NEW_RESTRICTED_IP) is None
+
+    def test_existing_restricted_address_host_deleted(self, sync):
+        assert sync.host(RESTRICTED_IP) is None
+
+    def test_existing_restricted_address_tickets_closed(self, sync):
+        assert sync.closed_events("restricted") == [
+            "Hostname resolves to this IP address, which is in a restricted country"
+        ]
+
+    def test_existing_restricted_address_latest_flags_cleared(self, sync):
+        for collection in SCAN_COLLECTIONS:
+            assert (
+                sync.db[collection]
+                .find({"latest": True, "ip_int": long(RESTRICTED_IP)})
+                .count()
+                == 0
+            )
+
+    def test_warns_about_each_skipped_address(self, sync):
+        assert (
+            "Warning: Skipping 1.2.3.4, which is in a restricted country (Russia)"
+            in sync.output
+        )
+        assert (
+            "Warning: Skipping 1.2.3.5, which is in a restricted country (Cuba)"
+            in sync.output
+        )
+
+    def test_listed_in_summary(self, sync):
+        assert sync.section(
+            "Hostnames that resolve to IPv4 addresses in restricted countries"
+        ) == [
+            "  mixed.gov (OWNER): 1.2.3.5 (Cuba)",
+            "  restricted.gov (OWNER): 1.2.3.4 (Russia)",
+        ]
+
+    def test_special_addresses_not_geolocated(self, sync):
+        assert PUBLIC_IP in FakeGeoLocDB.checked_ips
+        assert not {LOOPBACK_IP, PRIVATE_IP} & set(FakeGeoLocDB.checked_ips)
 
 
 class TestInterruptedCleanup:
