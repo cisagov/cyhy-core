@@ -190,7 +190,7 @@ def add(db, owner, cidrs):
         print "Cannot continue!\nSome addresses associated with restricted countries."
         sys.exit(-1)
 
-    # intersections with RFCs
+    # Intersections with RFCs
     intersections.update(util.get_special_intersections(cidrs))
     if intersections:
         print "Cannot continue!\nSome addresses already allocated or reserved:"
@@ -447,7 +447,7 @@ def setstage(db, stage, cidrs):
     for request, intersecting_cidrs in intersections.iteritems():
         matched.update(intersecting_cidrs)
 
-    # intersections with RFCs
+    # Intersections with RFCs
     special_intersections = util.get_special_intersections(cidrs)
     special = IPSet()
     for request, intersecting_cidrs in special_intersections.iteritems():
