@@ -52,7 +52,7 @@ jobs:
     needs:
       - diagnostics
     permissions:
-      # actions/checkout needs this to fetch code
+      # crazy-max/ghaction-github-labeler needs this to fetch the configuration file
       contents: read
       # crazy-max/ghaction-github-labeler needs this to manage repository labels
       issues: write
@@ -84,10 +84,9 @@ jobs:
           # monitoring configuration *does not* require you to modify
           # this workflow.
           permissions_monitoring_config: ${{ vars.ACTIONS_PERMISSIONS_CONFIG }}
-      - uses: actions/checkout@v7
       - name: Sync repository labels
         if: success()
-        uses: crazy-max/ghaction-github-labeler@v6
+        uses: crazy-max/ghaction-github-labeler@v7
         with:
           # This is a hideous ternary equivalent so we only do a dry run unless
           # this workflow is triggered by the develop branch.
