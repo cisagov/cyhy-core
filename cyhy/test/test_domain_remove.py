@@ -23,16 +23,16 @@ cyhy_domain = imp.load_source(
     "cyhy_domain_under_test", os.path.join(REPO_ROOT, "bin", "cyhy-domain")
 )
 
+IP_OWNER = "GLOBAL"
+OTHER_OWNER = "OTHER"
 OWNER = "OWNER"
 STALE_OWNER = "STALE"
-OTHER_OWNER = "OTHER"
-IP_OWNER = "GLOBAL"
 
 DOMAIN = "removed.gov"
-# Removed in the same command as DOMAIN, resolving to a different IP address.
-SECOND_DOMAIN = "second.gov"
 # Owned by OWNER but not removed.
 KEPT_DOMAIN = "kept.gov"
+# Removed in the same command as DOMAIN, resolving to a different IP address.
+SECOND_DOMAIN = "second.gov"
 
 # Carries DOMAIN in its host document.
 IP_CARRIED = ip("10.0.0.1")
