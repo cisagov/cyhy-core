@@ -238,8 +238,9 @@ without any of this.
 
 The MongoDB instance is published on port 27037 to avoid colliding with an
 instance -- or an SSH tunnel to a production database -- already listening on
-the default port of 27017.  No volumes are configured for the composition, so
-its data is discarded when it is shut down.
+the default port of 27017.  The MongoDB image keeps its data in anonymous
+volumes, which the test suite removes when it shuts the composition down, so its
+data is discarded.
 
 #### Managing MongoDB yourself ####
 
@@ -250,7 +251,7 @@ runs while debugging, or when a suitable instance is provided some other way:
 ```console
 docker compose up --detach --wait
 CYHY_TEST_SKIP_COMPOSE=1 pytest
-docker compose down
+docker compose down --volumes
 ```
 
 To run the tests against a different MongoDB instance, set `CYHY_TEST_DB_URI`
