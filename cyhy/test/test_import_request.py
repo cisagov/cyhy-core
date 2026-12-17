@@ -1,4 +1,4 @@
-"""Regression tests for request contact validation in cyhy-import."""
+"""Regression tests for request validation in cyhy-import."""
 
 import copy
 import imp
@@ -108,3 +108,34 @@ def test_contact_validation_applies_to_both_inputs(
             success = cyhy_import.import_stdin(import_db, force=True)
     assert not success
     assert not import_db.mock_calls
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_special_networks_rejected(request_data, import_db, capsys, force):
+    """Reject networks in special-purpose ranges even with --force (#61)."""
+    request_data["networks"] = ["8.8.8.0/24", "10.0.0.0/24", "127.0.0.1"]
+    assert not cyhy_import.import_request(
+        import_db, request_data, "test.json", force=force
+    )
+    assert (
+        "Cannot import test.json\n"
+        "Some addresses are in special-purpose ranges:\n"
+        "IPv4 Loopback: 1\n\t127.0.0.1/32\n"
+        "IPv4 Private: 256\n\t10.0.0.0/24\n"
+        "IPv4 Reserved: 1\n\t127.0.0.1/32\n"
+    ) in capsys.readouterr().out
+    import_db.RequestDoc.return_value.save.assert_not_called()
+
+
+def test_special_networks_not_geolocated(request_data, import_db):
+    """Reject special-purpose networks before geolocating each address."""
+    request_data["networks"] = ["10.0.0.0/8"]
+    assert not cyhy_import.import_request(import_db, request_data, "test.json")
+    assert not cyhy_import.has_restricted_ips.called
+
+
+def test_public_networks_imported(request_data, import_db):
+    """Keep importing networks outside the special-purpose ranges."""
+    request_data["networks"] = ["8.8.8.0/24"]
+    assert cyhy_import.import_request(import_db, request_data, "test.json")
+    import_db.RequestDoc.return_value.save.assert_called_once_with()
