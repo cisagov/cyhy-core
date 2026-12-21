@@ -144,6 +144,18 @@ class Sync(object):
             e["reason"] for e in ticket["events"] if e["action"] == TICKET_EVENT.CLOSED
         ]
 
+    def latest_flags(self, ip_address, hostname):
+        """The latest flag of each scan document for an address and hostname."""
+        return {
+            collection: [
+                doc["latest"]
+                for doc in self.db[collection].find(
+                    {"hostname": hostname, "ip_int": long(ip_address)}
+                )
+            ]
+            for collection in SCAN_COLLECTIONS
+        }
+
     def section(self, heading):
         """The lines printed under a heading in the end-of-run summary."""
         after = self.output.split("\n" + heading, 1)[1]
@@ -239,13 +251,9 @@ class TestSpecialPurposeAddresses:
         ]
 
     def test_existing_special_address_latest_flags_cleared(self, sync):
-        for collection in SCAN_COLLECTIONS:
-            assert (
-                sync.db[collection]
-                .find({"latest": True, "ip_int": long(LOOPBACK_IP)})
-                .count()
-                == 0
-            )
+        assert sync.latest_flags(LOOPBACK_IP, LOOPBACK_DOMAIN) == {
+            collection: [False] for collection in SCAN_COLLECTIONS
+        }
 
     def test_moved_hostname_detached_from_old_address(self, sync):
         assert sync.host(OLD_PUBLIC_IP) is None
@@ -291,13 +299,9 @@ class TestRestrictedCountries:
         ]
 
     def test_existing_restricted_address_latest_flags_cleared(self, sync):
-        for collection in SCAN_COLLECTIONS:
-            assert (
-                sync.db[collection]
-                .find({"latest": True, "ip_int": long(RESTRICTED_IP)})
-                .count()
-                == 0
-            )
+        assert sync.latest_flags(RESTRICTED_IP, RESTRICTED_DOMAIN) == {
+            collection: [False] for collection in SCAN_COLLECTIONS
+        }
 
     def test_warns_about_each_skipped_address(self, sync):
         assert (
