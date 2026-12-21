@@ -135,14 +135,14 @@ class Sync(object):
         self.tickets = tickets
         self.output = output
 
-    def host(self, ip_address):
-        return self.db.hosts.find_one({"_id": long(ip_address)})
-
     def closed_events(self, name):
         ticket = self.db.tickets.find_one({"_id": self.tickets[name]})
         return [
             e["reason"] for e in ticket["events"] if e["action"] == TICKET_EVENT.CLOSED
         ]
+
+    def host(self, ip_address):
+        return self.db.hosts.find_one({"_id": long(ip_address)})
 
     def latest_flags(self, ip_address, hostname):
         """The latest flag of each scan document for an address and hostname."""
