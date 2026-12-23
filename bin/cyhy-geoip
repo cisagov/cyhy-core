@@ -49,17 +49,8 @@ def logging_setup(debug_logging):
     logger.debug("Debug logging enabled")
 
 
-def get_special_intersections(cidrs):
-    results = dict()  # {request: IPSet of intersections}
-    for description, special_set in util.SPECIAL_RANGES.items():
-        intersection = special_set & cidrs
-        if intersection:
-            results[description] = intersection
-    return results
-
-
 def check_special_intersections(ip_addr):
-    intersections = get_special_intersections(IPSet([ip_addr]))
+    intersections = util.get_special_intersections(IPSet([ip_addr]))
     if intersections:
         print "Problem with provided address:"
         for group, intersecting_cidrs in intersections.iteritems():

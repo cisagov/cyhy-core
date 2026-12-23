@@ -87,15 +87,6 @@ def get_default_owner_intersections(db, cidrs):
     return results
 
 
-def get_special_intersections(cidrs):
-    results = {}  # {request: IPSet of intersections}
-    for description, special_set in util.SPECIAL_RANGES.items():
-        intersection = special_set & cidrs
-        if intersection:
-            results[description] = intersection
-    return results
-
-
 def print_intersections(intersections):
     for request, intersecting_cidrs in intersections.iteritems():
         if type(request) == str:
@@ -119,7 +110,7 @@ def check(db, cidrs):
     # Intersections with IPs owned by any owner other than the default owner
     intersections = db.RequestDoc.get_all_intersections(cidrs)
     # Intersections with RFCs
-    intersections.update(get_special_intersections(cidrs))
+    intersections.update(util.get_special_intersections(cidrs))
     # Intersections with IPs owned by the default owner
     intersections.update(get_default_owner_intersections(db, cidrs))
     print_intersections(intersections)
@@ -199,7 +190,8 @@ def add(db, owner, cidrs):
         print "Cannot continue!\nSome addresses associated with restricted countries."
         sys.exit(-1)
 
-    intersections.update(get_special_intersections(cidrs))  # intersections with RFCs
+    # Intersections with RFCs
+    intersections.update(util.get_special_intersections(cidrs))
     if intersections:
         print "Cannot continue!\nSome addresses already allocated or reserved:"
         print_intersections(intersections)
@@ -455,7 +447,8 @@ def setstage(db, stage, cidrs):
     for request, intersecting_cidrs in intersections.iteritems():
         matched.update(intersecting_cidrs)
 
-    special_intersections = get_special_intersections(cidrs)  # intersections with RFCs
+    # Intersections with RFCs
+    special_intersections = util.get_special_intersections(cidrs)
     special = IPSet()
     for request, intersecting_cidrs in special_intersections.iteritems():
         special.update(intersecting_cidrs)

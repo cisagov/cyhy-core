@@ -97,6 +97,18 @@ def has_restricted_ips(nets):
     return False
 
 
+def has_special_ips(nets, filename):
+    intersections = util.get_special_intersections(nets)
+    if not intersections:
+        return False
+    print "Cannot import %s\nSome addresses are in special-purpose ranges:" % filename
+    for description in sorted(intersections):
+        print "%s: %d" % (description, len(intersections[description]))
+        for i in intersections[description].iter_cidrs():
+            print "\t", i
+    return True
+
+
 def import_request(db, request, source, force=False, init_stage=None):
     contacts = request["agency"].get("contacts", [])
     if sum(contact.get("type") == POC_TYPE.DISTRO for contact in contacts) > 1:
@@ -120,6 +132,9 @@ def import_request(db, request, source, force=False, init_stage=None):
     if init_stage:
         request["init_stage"] = init_stage
     if has_intersections(db, nets, source, owner):
+        return False
+    # Ahead of has_restricted_ips(), which would geolocate each of these addresses.
+    if has_special_ips(nets, source):
         return False
     if has_restricted_ips(nets):
         # This is not combined with the previous check so the output
@@ -175,7 +190,7 @@ def import_stdin(db, force, init_stage=None):
 
 
 def main():
-    args = docopt(__doc__, version="v1.0.1")
+    args = docopt(__doc__, version="v1.0.2")
     db = database.db_from_config(args["--section"])
 
     if args["FILE"] != None:
