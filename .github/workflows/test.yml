@@ -126,4 +126,4 @@ jobs:
       - continue-on-error: true
         if: always()
         name: Stop MongoDB
-        run: docker compose down
+        run: docker compose down --volumes

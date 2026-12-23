@@ -60,8 +60,8 @@ def dockerc():
 
     The composition is brought up once per test session rather than once per
     test, since the tests that use it already reset the collections they touch.
-    No volumes are configured for the composition, so bringing it down discards
-    its data.
+    The MongoDB image keeps its data in anonymous volumes, so the composition is
+    brought down with "--volumes" to discard them rather than leave them behind.
 
     Set the environment variable named by SKIP_COMPOSE_VAR to bypass this
     entirely and use a MongoDB instance managed elsewhere.  Note that when this
@@ -79,4 +79,4 @@ def dockerc():
 
     compose("up", "--detach", "--wait")
     yield None
-    compose("down")
+    compose("down", "--volumes")
