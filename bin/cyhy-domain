@@ -96,6 +96,7 @@ def add(db, owner, domains, disallow_owned_ips, allow_non_resolved):
 
     owned_domains = []
     resolves_to_owned_ip_domains = []
+    resolves_to_special_ip_domains = []
     unresolvable_domains = []
 
     domain_problem = False
@@ -114,6 +115,23 @@ def add(db, owner, domains, disallow_owned_ips, allow_non_resolved):
             domain_problem = True
             print "ERROR - %s does not resolve to any IPv4 addresses" % d
             unresolvable_domains.append(d)
+            continue
+
+        # CyHy never scans these addresses, so do not add the domain (#186).
+        special_ips = {}
+        for ip in domain_ips:
+            special_ranges = util.get_special_ranges(ip)
+            if special_ranges:
+                special_ips[ip] = special_ranges
+        if special_ips:
+            domain_problem = True
+            for ip in sorted(special_ips):
+                print "ERROR - %s resolves to IP %s in a special-purpose range (%s)" % (
+                    d,
+                    ip,
+                    ", ".join(special_ips[ip]),
+                )
+            resolves_to_special_ip_domains.append(d)
             continue
 
         # If --no-owned option was specified, check if any resolved IPs for this
@@ -143,6 +161,10 @@ def add(db, owner, domains, disallow_owned_ips, allow_non_resolved):
             for d in sorted(unresolvable_domains):
                 print d
             print "NOTE: Use --allow-non-resolved option to override this behavior."
+        if resolves_to_special_ip_domains:
+            print "\nDomains that resolve to an IP in a special-purpose range:"
+            for d in sorted(resolves_to_special_ip_domains):
+                print d
         if resolves_to_owned_ip_domains:
             print "\nDomains that resolve to an IP already owned by a CyHy entity:"
             for d in sorted(resolves_to_owned_ip_domains):
@@ -397,7 +419,7 @@ def move(db, orig_owner, new_owner, domains_to_move):
 
 
 def main():
-    args = docopt(__doc__, version="v1.3.2")
+    args = docopt(__doc__, version="v1.3.3")
 
     db = database.db_from_config(args["--section"], args["--config-file"])
 
