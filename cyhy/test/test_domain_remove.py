@@ -419,6 +419,55 @@ class TestRemoveSurvivesAPartialHostFailure:
         assert rerun.db.tickets.find({"hostname": DOMAIN, "open": True}).count() == 0
 
 
+class TestRemoveSurvivesARequestSaveFailure:
+    """A failure saving the request document must leave nothing for a re-run
+    to miss.
+
+    Once the request is saved without the domain, a re-run refuses the domain
+    as one the organization doesn't own, so the latest flags have to be
+    cleared before then (#205).
+    """
+
+    @pytest.fixture
+    def request_failure(self, database):
+        reset(database)
+        save_host(database, IP_CARRIED, [{"hostname": DOMAIN, "owner": OWNER}])
+        save_request(database, OWNER, [DOMAIN, KEPT_DOMAIN])
+        for collection in SCAN_COLLECTIONS:
+            database[collection].insert(
+                {
+                    "hostname": DOMAIN,
+                    "ip_int": long(IP_CARRIED),
+                    "latest": True,
+                    "owner": OWNER,
+                }
+            )
+
+        def failing_save(self, *args, **kwargs):
+            raise RuntimeError("simulated request document write failure")
+
+        with mock.patch.object(db_module.RequestDoc, "save", failing_save):
+            with captured_stdout():
+                with pytest.raises(RuntimeError):
+                    cyhy_domain.remove(database, OWNER, [DOMAIN])
+        return database
+
+    def test_latest_flags_cleared_despite_the_failure(self, request_failure):
+        for collection in SCAN_COLLECTIONS:
+            assert (
+                request_failure[collection].find_one({"hostname": DOMAIN})["latest"]
+                is False
+            )
+
+    def test_request_document_is_untouched(self, request_failure):
+        hostnames = request_failure.requests.find_one({"_id": OWNER})["hostnames"]
+        assert DOMAIN in hostnames
+
+    def test_rerun_completes(self, request_failure):
+        rerun = run_remove(request_failure, OWNER, [DOMAIN], {})
+        assert rerun.db.requests.find_one({"_id": OWNER})["hostnames"] == [KEPT_DOMAIN]
+
+
 class TestRemoveRequestAndHosts:
     def test_domains_removed_from_request(self, removal):
         assert removal.db.requests.find_one({"_id": OWNER})["hostnames"] == [

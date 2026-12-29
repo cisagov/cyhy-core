@@ -293,17 +293,10 @@ def remove(db, owner, domains):
         if count:
             print "Removed %s from %d hosts documents" % (d, count)
 
-    for d in domains:
-        request["hostnames"].remove(d)
-    request.save()
-
-    print "Domains removed from %s (%s):" % (request["agency"]["name"], owner)
-    for d in domains:
-        print ("\t%s" % d)
-
     # Clear the latest flag so removed domains no longer appear on customer
-    # reports (#164).  Scoped by owner to leave alone scans stamped with an nmap-
-    # or Nessus-discovered hostname on another owner's IP.
+    # reports (#164), before saving the request so a re-run can still do it
+    # (#205).  Scoped by owner to leave alone scans stamped with an nmap- or
+    # Nessus-discovered hostname on another owner's IP.
     for doc_class in (db.HostScanDoc, db.PortScanDoc, db.VulnScanDoc):
         result = doc_class.collection.update(
             {"latest": True, "owner": owner, "hostname": {"$in": domains}},
@@ -317,6 +310,14 @@ def remove(db, owner, domains):
             modified,
             doc_class.collection.name,
         )
+
+    for d in domains:
+        request["hostnames"].remove(d)
+    request.save()
+
+    print "Domains removed from %s (%s):" % (request["agency"]["name"], owner)
+    for d in domains:
+        print ("\t%s" % d)
 
 
 def check(db, domains):
