@@ -489,6 +489,8 @@ class TestLookups:
     "options",
     [
         ["--timeout", "0"],
+        ["--timeout", "inf"],
+        ["--timeout", "nan"],
         ["--timeout", "soon"],
         ["--workers", "0"],
         ["--workers", "2.5"],
@@ -509,7 +511,7 @@ def test_invalid_option_rejected(monkeypatch, capsys, options):
     assert raised.value.code == -1
     assert not connected
     assert (
-        "ERROR: %s must be a positive number, not %s\n" % tuple(options)
+        "ERROR: %s must be a finite positive number, not %s\n" % tuple(options)
         == capsys.readouterr().out
     )
 

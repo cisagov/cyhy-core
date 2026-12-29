@@ -184,13 +184,17 @@ def print_skipped_hostnames(description, entries):
 
 
 def positive_number(args, option, convert):
-    """Return an option's value converted to a number, exiting unless positive."""
+    """Convert an option's value, exiting unless it's a finite positive number."""
     try:
         number = convert(args[option])
     except ValueError:
         number = 0
-    if number <= 0:
-        print("ERROR: %s must be a positive number, not %s" % (option, args[option]))
+    # Also false for nan, which compares false with everything.
+    if not 0 < number < float("inf"):
+        print(
+            "ERROR: %s must be a finite positive number, not %s"
+            % (option, args[option])
+        )
         sys.exit(-1)
     return number
 
