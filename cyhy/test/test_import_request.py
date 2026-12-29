@@ -5,6 +5,7 @@ import imp
 import io
 import json
 import os
+import sys
 
 import mock
 import pytest
@@ -213,4 +214,66 @@ def test_request_without_hostnames_imported(request_data, import_db):
     assert cyhy_import.import_request(import_db, request_data, "test.json")
     cyhy_import.has_owned_hostnames.assert_called_once_with(
         import_db, [], "test.json", request_data["_id"]
+    )
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_invalid_hostnames_rejected(request_data, import_db, capsys, force):
+    """Reject a request with invalid hostnames, even with --force."""
+    request_data["hostnames"] = ["good.gov", "not a domain", "example.gov."]
+    assert not cyhy_import.import_request(
+        import_db, request_data, "test.json", force=force
+    )
+    assert capsys.readouterr().out == (
+        "Cannot import test.json\n"
+        "Some hostnames are invalid:\n"
+        "\texample.gov.\n"
+        "\tnot a domain\n"
+    )
+    assert not cyhy_import.has_owned_hostnames.called
+    import_db.RequestDoc.return_value.save.assert_not_called()
+
+
+def test_hostnames_converted(request_data, import_db):
+    """Store hostnames in their IDNA form, as cyhy-domain does."""
+    request_data["hostnames"] = [
+        u"M\u00fcnchen.de",
+        u"Zero\u200bWidth.gov",
+        "zerowidth.gov",
+    ]
+    assert cyhy_import.import_request(import_db, request_data, "test.json")
+    assert request_data["hostnames"] == ["xn--mnchen-3ya.de", "zerowidth.gov"]
+    cyhy_import.has_owned_hostnames.assert_called_once_with(
+        import_db,
+        ["xn--mnchen-3ya.de", "zerowidth.gov"],
+        "test.json",
+        request_data["_id"],
+    )
+
+
+def test_non_ascii_invalid_hostname_printed(
+    request_data, import_db, monkeypatch, tmpdir
+):
+    """Print an invalid hostname that isn't ASCII even when stdout isn't a terminal."""
+    request_data["hostnames"] = [u"not a domain\u200b"]
+    request_file = tmpdir.join("request.json")
+    request_file.write(json.dumps(request_data))
+    output_path = str(tmpdir.join("stdout"))
+    monkeypatch.setattr(sys, "argv", ["cyhy-import", str(request_file)])
+    monkeypatch.setattr(cyhy_import.database, "db_from_config", lambda *args: import_db)
+    # A real file, unlike StringIO, encodes unicode as ASCII, as a pipe does.
+    original = sys.stdout
+    stream = open(output_path, "w")
+    sys.stdout = stream
+    try:
+        with pytest.raises(SystemExit) as raised:
+            cyhy_import.main()
+    finally:
+        sys.stdout = original
+        stream.close()
+    assert raised.value.code == -1
+    assert open(output_path).read() == (
+        "Cannot import %s\n"
+        "Some hostnames are invalid:\n"
+        "\tnot a domain\xe2\x80\x8b\n" % request_file
     )
