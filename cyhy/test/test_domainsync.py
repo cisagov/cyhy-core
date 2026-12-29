@@ -5,6 +5,8 @@ import imp
 import os
 from StringIO import StringIO
 import sys
+import threading
+import time
 
 # third-party libraries (install with pip)
 from netaddr import IPAddress as ip
@@ -31,7 +33,7 @@ MOVED_DOMAIN = "moved.gov"
 # Already attached to a host document for an address in a restricted country.
 RESTRICTED_DOMAIN = "restricted.gov"
 
-# get_ipv4_addresses() is mocked, so nothing is sent to these addresses.
+# query_ipv4_addresses() is mocked, so nothing is sent to these addresses.
 LOOPBACK_IP = ip("127.0.0.1")
 NEW_RESTRICTED_IP = ip("1.2.3.5")
 OLD_PUBLIC_IP = ip("8.8.4.4")
@@ -180,17 +182,23 @@ def seed(database):
     }
 
 
-def run_domainsync(database, monkeypatch, log_exception=reraise):
+def resolve(hostname):
+    return set(RESOLUTIONS[hostname])
+
+
+def run_domainsync(
+    database, monkeypatch, options=(), query=resolve, log_exception=reraise
+):
     """Run cyhy-domainsync, returning everything it printed."""
-    monkeypatch.setattr(sys, "argv", ["cyhy-domainsync"])
+    monkeypatch.setattr(sys, "argv", ["cyhy-domainsync"] + list(options))
     monkeypatch.setattr(
         cyhy_domainsync.database, "db_from_config", lambda *args: database
     )
     monkeypatch.setattr(cyhy_domainsync, "GeoLocDB", FakeGeoLocDB)
     monkeypatch.setattr(FakeGeoLocDB, "checked_ips", [])
-    monkeypatch.setattr(
-        cyhy_domainsync, "get_ipv4_addresses", lambda h: set(RESOLUTIONS[h])
-    )
+    monkeypatch.setattr(cyhy_domainsync, "query_ipv4_addresses", query)
+    # main() configures the module's default resolver; restore it afterwards.
+    monkeypatch.setattr(cyhy_domainsync.resolver, "default_resolver", None)
     # main() logs and swallows any exception, which would hide test failures.
     monkeypatch.setattr(cyhy_domainsync.logging, "exception", log_exception)
     with captured_stdout() as out:
@@ -339,6 +347,128 @@ class TestInterruptedCleanup:
 
     def test_rerun_detaches_hostname(self, interrupted_sync):
         assert interrupted_sync.rerun.host(LOOPBACK_IP) is None
+
+
+def query_with_errors(hostname):
+    """Time out on LOOPBACK_DOMAIN and find no MOVED_DOMAIN, like a real lookup."""
+    if hostname == LOOPBACK_DOMAIN:
+        raise cyhy_domainsync.exception.Timeout()
+    if hostname == MOVED_DOMAIN:
+        raise cyhy_domainsync.resolver.NXDOMAIN()
+    return resolve(hostname)
+
+
+@pytest.fixture
+def sync_with_errors(database, monkeypatch):
+    """Run cyhy-domainsync with one lookup timing out and another finding nothing."""
+    tickets = seed(database)
+    output = run_domainsync(database, monkeypatch, query=query_with_errors)
+    return Sync(database, tickets, output)
+
+
+class TestLookupErrors:
+    def test_timed_out_hostname_left_attached(self, sync_with_errors):
+        assert sync_with_errors.host(LOOPBACK_IP)["hostnames"] == [
+            {"hostname": LOOPBACK_DOMAIN, "owner": OWNER}
+        ]
+
+    def test_timed_out_hostname_listed(self, sync_with_errors):
+        assert (
+            "  Timeout: 1 occurrences\n    loopback.gov (OWNER)\n"
+            in sync_with_errors.output
+        )
+
+    def test_nonexistent_hostname_detached(self, sync_with_errors):
+        assert sync_with_errors.host(OLD_PUBLIC_IP) is None
+
+    def test_nonexistent_hostname_listed(self, sync_with_errors):
+        assert sync_with_errors.section(
+            "Hostnames that do not resolve to any IPv4 addresses"
+        ) == ["  moved.gov"]
+
+
+class OverlapProbe(object):
+    """A fake query that records how many lookups were running at once."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.max_running = 0
+        self.running = 0
+
+    def __call__(self, hostname):
+        with self.lock:
+            self.running += 1
+            self.max_running = max(self.max_running, self.running)
+        # Long enough for the other lookups to start, if they are allowed to.
+        time.sleep(0.2)
+        with self.lock:
+            self.running -= 1
+        return resolve(hostname)
+
+
+class TestLookups:
+    def test_run_at_once(self, database, monkeypatch):
+        seed(database)
+        probe = OverlapProbe()
+        run_domainsync(database, monkeypatch, query=probe)
+        assert probe.max_running == len(RESOLUTIONS)
+
+    def test_limited_by_workers(self, database, monkeypatch):
+        seed(database)
+        probe = OverlapProbe()
+        run_domainsync(database, monkeypatch, ["--workers", "1"], query=probe)
+        assert probe.max_running == 1
+
+    def test_default_workers(self, database, monkeypatch):
+        seed(database)
+        output = run_domainsync(database, monkeypatch)
+        assert "Resolving 4 hostnames, 10 at a time\n" in output
+
+    def test_default_timeout(self, database, monkeypatch):
+        seed(database)
+        run_domainsync(database, monkeypatch)
+        assert cyhy_domainsync.resolver.default_resolver.lifetime == 10
+
+    def test_timeout(self, database, monkeypatch):
+        seed(database)
+        run_domainsync(database, monkeypatch, ["--timeout", "2.5"])
+        assert cyhy_domainsync.resolver.default_resolver.lifetime == 2.5
+
+    def test_timeout_with_resolver(self, database, monkeypatch):
+        seed(database)
+        options = ["--resolver", "192.0.2.53", "--timeout", "3"]
+        run_domainsync(database, monkeypatch, options)
+        assert cyhy_domainsync.resolver.default_resolver.nameservers == ["192.0.2.53"]
+        assert cyhy_domainsync.resolver.default_resolver.lifetime == 3
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--timeout", "0"],
+        ["--timeout", "soon"],
+        ["--workers", "0"],
+        ["--workers", "2.5"],
+    ],
+)
+def test_invalid_option_rejected(monkeypatch, capsys, options):
+    connected = []
+
+    def connect(*args):
+        connected.append(args)
+        raise AssertionError("main() connected despite an invalid option")
+
+    monkeypatch.setattr(sys, "argv", ["cyhy-domainsync"] + options)
+    # Never fall through to the configuration on the machine running the tests.
+    monkeypatch.setattr(cyhy_domainsync.database, "db_from_config", connect)
+    with pytest.raises(SystemExit) as raised:
+        cyhy_domainsync.main()
+    assert raised.value.code == -1
+    assert not connected
+    assert (
+        "ERROR: %s must be a positive number, not %s\n" % tuple(options)
+        == capsys.readouterr().out
+    )
 
 
 def test_requests_read_up_front(database):

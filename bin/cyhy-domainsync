@@ -15,12 +15,16 @@ Options:
   -o OWNER --default-owner=OWNER  Default owner to use for new HostDocs [default: CYHY].
   -r IP --resolver=IP             IP address of DNS resolver to use.
   -s SECTION --section=SECTION    Configuration section to use.
+  -t SECONDS --timeout=SECONDS    Seconds to wait for each DNS lookup [default: 10].
+  -w COUNT --workers=COUNT        Number of DNS lookups to run at once [default: 10].
   --version                       Show version.
 """
 
 # Standard Python Libraries
 import logging
+from multiprocessing.pool import ThreadPool
 import sys
+import time
 
 # Third-Party Libraries
 from dns import resolver, exception
@@ -45,12 +49,44 @@ def get_requests(db):
     )
 
 
-def get_ipv4_addresses(hostname):
-    """Return a set of IPv4 addresses for the given hostname."""
+def query_ipv4_addresses(hostname):
+    """Return the set of IPv4 addresses that a DNS query for hostname finds."""
+    answers = resolver.query(hostname, "A")
+    return set(IPAddress(answer.address) for answer in answers)
+
+
+def look_up(hostname):
+    """Query hostname's IPv4 addresses, returning them or the error raised."""
     try:
-        answers = resolver.query(hostname, "A")
-        ip_list = [IPAddress(answer.address) for answer in answers]
-        return set(ip_list)
+        return query_ipv4_addresses(hostname), None
+    except (AddrFormatError, exception.DNSException) as e:
+        return None, e
+
+
+def look_up_all(hostnames, workers):
+    """Return a dict mapping each hostname to the result of look_up() for it."""
+    pool = ThreadPool(workers)
+    try:
+        results = pool.map_async(look_up, hostnames)
+        # Python 2 can only interrupt a wait that has a timeout.
+        while not results.ready():
+            results.wait(1)
+        return dict(zip(hostnames, results.get()))
+    finally:
+        pool.terminate()
+
+
+def get_ipv4_addresses(hostname, result):
+    """Return the set of IPv4 addresses from hostname's look_up() result.
+
+    A hostname with no addresses gets a warning and an empty set.  Any other
+    DNS error is raised again for the caller to handle.
+    """
+    addresses, error = result
+    try:
+        if error is not None:
+            raise error
+        return addresses
     # Could not resolve domain name
     except AddrFormatError:
         print("    Warning: Address format error for " + hostname)
@@ -146,8 +182,22 @@ def print_skipped_hostnames(description, entries):
         )
 
 
+def positive_number(args, option, convert):
+    """Return an option's value converted to a number, exiting unless positive."""
+    try:
+        number = convert(args[option])
+    except ValueError:
+        number = 0
+    if number <= 0:
+        print("ERROR: %s must be a positive number, not %s" % (option, args[option]))
+        sys.exit(-1)
+    return number
+
+
 def main():
     args = docopt(__doc__, version="v1.0.6")
+    timeout = positive_number(args, "--timeout", float)
+    workers = positive_number(args, "--workers", int)
 
     # Dictionary to track certain DNS exceptions encountered during processing
     dns_exceptions = {
@@ -168,6 +218,7 @@ def main():
             # If a resolver was specified, configure the default resolver to use it
             resolver.default_resolver = resolver.Resolver(configure=False)
             resolver.default_resolver.nameservers = [args["--resolver"]]
+        resolver.get_default_resolver().lifetime = timeout
 
         default_owner = args["--default-owner"]
         print("Using default owner: " + default_owner)
@@ -179,7 +230,14 @@ def main():
         default_owner_req = db.RequestDoc.get_by_owner(default_owner)
         starting_stage = default_owner_req["init_stage"]
 
-        for r in get_requests(db):
+        requests = get_requests(db)
+        hostnames = list(set(h for r in requests for h in r.get("hostnames", [])))
+        print("Resolving %d hostnames, %d at a time" % (len(hostnames), workers))
+        start = time.time()
+        lookups = look_up_all(hostnames, workers)
+        print("Resolved them in %d seconds" % (time.time() - start))
+
+        for r in requests:
             print(r["_id"])
             for hostname in r.get("hostnames", []):
                 print("  " + hostname),
@@ -194,7 +252,7 @@ def main():
 
                 ip_set = set()
                 try:
-                    ip_set = get_ipv4_addresses(hostname)
+                    ip_set = get_ipv4_addresses(hostname, lookups[hostname])
                 # Note that the following DNS exceptions do not trigger any
                 # changes to HostDocs or TicketDocs, as opposed to those handled
                 # within get_ipv4_addresses().  This is because these exceptions
