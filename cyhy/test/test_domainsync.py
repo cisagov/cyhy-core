@@ -339,3 +339,16 @@ class TestInterruptedCleanup:
 
     def test_rerun_detaches_hostname(self, interrupted_sync):
         assert interrupted_sync.rerun.host(LOOPBACK_IP) is None
+
+
+def test_requests_read_up_front(database):
+    for collection in ALL_COLLECTIONS:
+        database[collection].remove()
+    save_request(database, "B", ["b.gov"])
+    save_request(database, "A", ["a.gov"])
+    save_request(database, "RETIRED", ["retired.gov"])
+    database.requests.update({"_id": "RETIRED"}, {"$set": {"retired": True}})
+    assert cyhy_domainsync.get_requests(database) == [
+        {"_id": "A", "hostnames": ["a.gov"]},
+        {"_id": "B", "hostnames": ["b.gov"]},
+    ]

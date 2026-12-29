@@ -34,10 +34,14 @@ from cyhy.util import util
 
 
 def get_requests(db):
-    """Yield each of the non-retired owners in the database."""
-    requests = db.RequestDoc.find(spec={"retired": False}, sort=[("_id", 1)])
-    for r in requests:
-        yield r
+    """Return the ID and hostnames of each non-retired request, sorted by ID."""
+    # Read them all up front, since a run can outlast the 10 minutes MongoDB
+    # keeps an idle cursor open (#195).
+    return list(
+        db.RequestDoc.collection.find(
+            {"retired": False}, {"hostnames": True}, sort=[("_id", 1)]
+        )
+    )
 
 
 def get_ipv4_addresses(hostname):
