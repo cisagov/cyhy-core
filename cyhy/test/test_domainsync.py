@@ -387,6 +387,49 @@ class TestLookupErrors:
         ) == ["  moved.gov"]
 
 
+@pytest.fixture
+def sync_with_shared_hostname(database, monkeypatch):
+    """Run cyhy-domainsync with two requests holding the same hostname."""
+    for collection in ALL_COLLECTIONS:
+        database[collection].remove()
+    save_request(database, DEFAULT_OWNER, [])
+    save_request(database, "FIRST", [LOOPBACK_DOMAIN, MIXED_DOMAIN])
+    save_request(database, "SECOND", [LOOPBACK_DOMAIN, MIXED_DOMAIN])
+    return Sync(database, {}, run_domainsync(database, monkeypatch))
+
+
+class TestSharedHostname:
+    def test_special_addresses_skipped_for_each_request(
+        self, sync_with_shared_hostname
+    ):
+        assert sync_with_shared_hostname.section(
+            "Hostnames that resolve to special-purpose IPv4 addresses"
+        ) == [
+            "  loopback.gov (FIRST): 127.0.0.1 (IPv4 Loopback, IPv4 Reserved)",
+            "  loopback.gov (SECOND): 127.0.0.1 (IPv4 Loopback, IPv4 Reserved)",
+            "  mixed.gov (FIRST): 127.0.0.1 (IPv4 Loopback, IPv4 Reserved)",
+            "  mixed.gov (SECOND): 127.0.0.1 (IPv4 Loopback, IPv4 Reserved)",
+        ]
+
+    def test_restricted_addresses_skipped_for_each_request(
+        self, sync_with_shared_hostname
+    ):
+        assert sync_with_shared_hostname.section(
+            "Hostnames that resolve to IPv4 addresses in restricted countries"
+        ) == [
+            "  mixed.gov (FIRST): 1.2.3.5 (Cuba)",
+            "  mixed.gov (SECOND): 1.2.3.5 (Cuba)",
+        ]
+
+    def test_not_listed_as_unresolvable(self, sync_with_shared_hostname):
+        assert (
+            sync_with_shared_hostname.section(
+                "Hostnames that do not resolve to any IPv4 addresses"
+            )
+            == []
+        )
+
+
 class OverlapProbe(object):
     """A fake query that records how many lookups were running at once."""
 

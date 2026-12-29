@@ -86,7 +86,8 @@ def get_ipv4_addresses(hostname, result):
     try:
         if error is not None:
             raise error
-        return addresses
+        # A copy, since the caller removes the addresses it skips.
+        return set(addresses)
     # Could not resolve domain name
     except AddrFormatError:
         print("    Warning: Address format error for " + hostname)
