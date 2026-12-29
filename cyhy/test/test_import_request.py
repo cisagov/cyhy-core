@@ -9,6 +9,7 @@ import os
 import mock
 import pytest
 
+from common_fixtures import database
 from cyhy.core.common import POC_TYPE
 from paths import REPO_ROOT, input_path
 
@@ -31,9 +32,12 @@ def import_db():
     """Keep imports away from a real database or GeoIP lookup."""
     db = mock.MagicMock()
     db.RequestDoc.get_by_owner.return_value = None
-    with mock.patch.object(cyhy_import, "has_intersections", return_value=False):
-        with mock.patch.object(cyhy_import, "has_restricted_ips", return_value=False):
-            yield db
+    with mock.patch.object(cyhy_import, "has_owned_hostnames", return_value=False):
+        with mock.patch.object(cyhy_import, "has_intersections", return_value=False):
+            with mock.patch.object(
+                cyhy_import, "has_restricted_ips", return_value=False
+            ):
+                yield db
 
 
 def contact(kind, index):
@@ -139,3 +143,74 @@ def test_public_networks_imported(request_data, import_db):
     request_data["networks"] = ["8.8.8.0/24"]
     assert cyhy_import.import_request(import_db, request_data, "test.json")
     import_db.RequestDoc.return_value.save.assert_called_once_with()
+
+
+def save_request(database, owner, name, hostnames):
+    request = database.RequestDoc()
+    request["_id"] = owner
+    request["agency"] = {"acronym": owner, "name": name}
+    request["hostnames"] = hostnames
+    request.save()
+
+
+@pytest.fixture
+def owned_db(database):
+    """Store the requests of CyHy entities owning hostnames an import might have."""
+    database.requests.remove()
+    save_request(database, "FIRST", "First organization", ["first.gov", "shared.gov"])
+    save_request(database, "OWNER", "Importing organization", ["mine.gov"])
+    save_request(database, "SECOND", "Second organization", ["second.gov"])
+    database.requests.update({"_id": "SECOND"}, {"$set": {"retired": True}})
+    return database
+
+
+def test_hostnames_owned_elsewhere_reported(owned_db, capsys):
+    """Report each other owner's hostnames, including a retired owner's."""
+    assert cyhy_import.has_owned_hostnames(
+        owned_db,
+        ["new.gov", "second.gov", "shared.gov", "first.gov"],
+        "test.json",
+        "OWNER",
+    )
+    assert capsys.readouterr().out == (
+        "Cannot import test.json\n"
+        "Some hostnames already owned by other CyHy entities:\n"
+        "First organization (FIRST): 2\n\tfirst.gov\n\tshared.gov\n"
+        "Second organization (SECOND): 1\n\tsecond.gov\n"
+    )
+
+
+def test_own_hostnames_allowed(owned_db, capsys):
+    """Allow the hostnames of the request that --force replaces."""
+    assert not cyhy_import.has_owned_hostnames(
+        owned_db, ["mine.gov", "new.gov"], "test.json", "OWNER"
+    )
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("hostnames", [[], ["new.gov"]])
+def test_unowned_hostnames_allowed(owned_db, hostnames):
+    assert not cyhy_import.has_owned_hostnames(owned_db, hostnames, "test.json", "NEW")
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_owned_hostnames_rejected(request_data, import_db, force):
+    """Reject a request with hostnames owned elsewhere, even with --force."""
+    request_data["hostnames"] = ["shared.gov"]
+    cyhy_import.has_owned_hostnames.return_value = True
+    assert not cyhy_import.import_request(
+        import_db, request_data, "test.json", force=force
+    )
+    cyhy_import.has_owned_hostnames.assert_called_once_with(
+        import_db, ["shared.gov"], "test.json", request_data["_id"]
+    )
+    import_db.RequestDoc.return_value.save.assert_not_called()
+
+
+def test_request_without_hostnames_imported(request_data, import_db):
+    """Keep importing request documents that have no hostnames."""
+    request_data.pop("hostnames", None)
+    assert cyhy_import.import_request(import_db, request_data, "test.json")
+    cyhy_import.has_owned_hostnames.assert_called_once_with(
+        import_db, [], "test.json", request_data["_id"]
+    )

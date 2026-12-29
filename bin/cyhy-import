@@ -75,6 +75,27 @@ def has_intersections(db, nets, filename, owner):
         return True
 
 
+def has_owned_hostnames(db, hostnames, filename, owner):
+    """Report any of hostnames that CyHy entities other than owner already own."""
+    if not hostnames:
+        return False
+    owned = [
+        (r, sorted(set(r["hostnames"]) & set(hostnames)))
+        for r in db.RequestDoc.collection.find(
+            {"_id": {"$ne": owner}, "hostnames": {"$in": list(hostnames)}},
+            {"agency.name": True, "hostnames": True},
+        ).sort("_id", 1)
+    ]
+    if not owned:
+        return False
+    print "Cannot import %s\nSome hostnames already owned by other CyHy entities:" % filename
+    for request, names in owned:
+        print "%s (%s): %d" % (request["agency"]["name"], request["_id"], len(names))
+        for name in names:
+            print "\t%s" % name
+    return True
+
+
 def has_restricted_ips(nets):
     geo_loc_db = GeoLocDB()
     restricted_dict = defaultdict(lambda: IPSet())
@@ -132,6 +153,8 @@ def import_request(db, request, source, force=False, init_stage=None):
     if init_stage:
         request["init_stage"] = init_stage
     if has_intersections(db, nets, source, owner):
+        return False
+    if has_owned_hostnames(db, request.get("hostnames", []), source, owner):
         return False
     # Ahead of has_restricted_ips(), which would geolocate each of these addresses.
     if has_special_ips(nets, source):
