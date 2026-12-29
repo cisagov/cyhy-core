@@ -186,8 +186,38 @@ def resolve(hostname):
     return set(RESOLUTIONS[hostname])
 
 
+class FileOutput(object):
+    """What was written to a file, read back from it."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def getvalue(self):
+        with open(self.path) as stream:
+            return stream.read()
+
+
+@contextlib.contextmanager
+def captured_file_stdout(path):
+    """Redirect stdout to a real file, which, unlike StringIO, encodes unicode
+    as ASCII, as a pipe does."""
+    original = sys.stdout
+    stream = open(path, "w")
+    sys.stdout = stream
+    try:
+        yield FileOutput(path)
+    finally:
+        sys.stdout = original
+        stream.close()
+
+
 def run_domainsync(
-    database, monkeypatch, options=(), query=resolve, log_exception=reraise
+    database,
+    monkeypatch,
+    options=(),
+    query=resolve,
+    log_exception=reraise,
+    capture=captured_stdout,
 ):
     """Run cyhy-domainsync, returning everything it printed."""
     monkeypatch.setattr(sys, "argv", ["cyhy-domainsync"] + list(options))
@@ -201,7 +231,7 @@ def run_domainsync(
     monkeypatch.setattr(cyhy_domainsync.resolver, "default_resolver", None)
     # main() logs and swallows any exception, which would hide test failures.
     monkeypatch.setattr(cyhy_domainsync.logging, "exception", log_exception)
-    with captured_stdout() as out:
+    with capture() as out:
         cyhy_domainsync.main()
     return out.getvalue()
 
@@ -541,3 +571,25 @@ def test_unexpected_exception_exits_nonzero(database, monkeypatch):
         run_domainsync(database, monkeypatch, log_exception=logged.append)
     assert raised.value.code == -1
     assert logged == ["Unexpected exception"]
+
+
+def test_non_ascii_hostname_written_as_utf8(database, monkeypatch, tmpdir):
+    # Contains a zero-width space (U+200B).
+    hostname = u"zero\u200bwidth.gov"
+    seed(database)
+    save_request(database, "NONASCII", [hostname])
+    path = str(tmpdir.join("stdout"))
+
+    def query(h):
+        return {PUBLIC_IP} if h == hostname else resolve(h)
+
+    output = run_domainsync(
+        database,
+        monkeypatch,
+        query=query,
+        capture=lambda: captured_file_stdout(path),
+    )
+    assert (
+        "  zero\xe2\x80\x8bwidth.gov   0 HostDocs currently reference this hostname\n"
+        in output
+    )
