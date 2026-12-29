@@ -222,7 +222,7 @@ def import_stdin(db, force, init_stage=None):
 
 
 def main():
-    args = docopt(__doc__, version="v1.0.2")
+    args = docopt(__doc__, version="v1.0.3")
     # Invalid hostnames are printed as given, and may not be ASCII (#197).
     util.utf8_stdout()
     db = database.db_from_config(args["--section"])
