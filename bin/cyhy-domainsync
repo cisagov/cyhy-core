@@ -20,6 +20,7 @@ Options:
 
 # Standard Python Libraries
 import logging
+import sys
 
 # Third-Party Libraries
 from dns import resolver, exception
@@ -412,6 +413,8 @@ def main():
 
     except:
         logging.exception("Unexpected exception")
+        # So that systemd records the run as failed (#195)
+        sys.exit(-1)
 
 
 if __name__ == "__main__":

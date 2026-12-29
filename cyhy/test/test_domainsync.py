@@ -180,7 +180,7 @@ def seed(database):
     }
 
 
-def run_domainsync(database, monkeypatch):
+def run_domainsync(database, monkeypatch, log_exception=reraise):
     """Run cyhy-domainsync, returning everything it printed."""
     monkeypatch.setattr(sys, "argv", ["cyhy-domainsync"])
     monkeypatch.setattr(
@@ -192,7 +192,7 @@ def run_domainsync(database, monkeypatch):
         cyhy_domainsync, "get_ipv4_addresses", lambda h: set(RESOLUTIONS[h])
     )
     # main() logs and swallows any exception, which would hide test failures.
-    monkeypatch.setattr(cyhy_domainsync.logging, "exception", reraise)
+    monkeypatch.setattr(cyhy_domainsync.logging, "exception", log_exception)
     with captured_stdout() as out:
         cyhy_domainsync.main()
     return out.getvalue()
@@ -352,3 +352,17 @@ def test_requests_read_up_front(database):
         {"_id": "A", "hostnames": ["a.gov"]},
         {"_id": "B", "hostnames": ["b.gov"]},
     ]
+
+
+def test_unexpected_exception_exits_nonzero(database, monkeypatch):
+    seed(database)
+    logged = []
+
+    def fail(db):
+        raise RuntimeError("simulated failure")
+
+    monkeypatch.setattr(cyhy_domainsync, "get_requests", fail)
+    with pytest.raises(SystemExit) as raised:
+        run_domainsync(database, monkeypatch, log_exception=logged.append)
+    assert raised.value.code == -1
+    assert logged == ["Unexpected exception"]
