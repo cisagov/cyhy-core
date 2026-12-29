@@ -199,3 +199,50 @@ def test_retire_without_hostnames(database):
         cyhy_tool.retire(database, OWNER)
     assert "Organization OWNER contains no hostnames\n" in out.getvalue()
     assert database.requests.find_one({"_id": OWNER})["retired"]
+
+
+class FakeConfig(object):
+    """Stands in for Config, which reads or creates a configuration file."""
+
+    config_created = None
+
+    def __init__(self, section=None):
+        pass
+
+
+def test_retire_with_non_ascii_agency_name(database, monkeypatch, tmpdir):
+    """Retire completely when output isn't a terminal and the name isn't ASCII."""
+    for collection in ALL_COLLECTIONS:
+        database[collection].remove()
+    save_request(database, DEFAULT_OWNER, [])
+    save_request(database, OWNER, [DOMAIN])
+    database.requests.update(
+        {"_id": OWNER}, {"$set": {"agency.name": u"Organizaci\u00f3n"}}
+    )
+    save_host(
+        database,
+        DEFAULT_OWNER_IP,
+        DEFAULT_OWNER,
+        [{"hostname": DOMAIN, "owner": OWNER}],
+    )
+    save_latest_scans(database, DEFAULT_OWNER_IP, OWNER, DOMAIN)
+    monkeypatch.setattr(sys, "argv", ["cyhy-tool", "retire", OWNER])
+    monkeypatch.setattr(cyhy_tool, "Config", FakeConfig)
+    monkeypatch.setattr(cyhy_tool.database, "db_from_config", lambda *args: database)
+    monkeypatch.setattr(cyhy_tool.util, "warn_and_confirm", lambda message: True)
+    # A real file, unlike StringIO, encodes unicode as ASCII, as a pipe does.
+    path = str(tmpdir.join("stdout"))
+    original = sys.stdout
+    stream = open(path, "w")
+    sys.stdout = stream
+    try:
+        cyhy_tool.main()
+    finally:
+        sys.stdout = original
+        stream.close()
+    retirement = Retirement(database, {})
+    assert retirement.request(OWNER)["hostnames"] == []
+    assert retirement.latest_flags(DEFAULT_OWNER_IP, DOMAIN) == {
+        collection: [False] for collection in SCAN_COLLECTIONS
+    }
+    assert "Domains removed from Organizaci\xc3\xb3n (OWNER):\n" in open(path).read()

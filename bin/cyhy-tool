@@ -216,6 +216,8 @@ def retire(db, owner):
 
 def main():
     args = docopt(__doc__, version="v1.0.0")
+    # retire() prints agency names and hostnames, which may not be ASCII (#197).
+    util.utf8_stdout()
 
     config = Config(args["--section"])
     if config.config_created:
