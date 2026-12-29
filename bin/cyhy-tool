@@ -156,13 +156,14 @@ def status(db, owners, sync=False):
 
 
 def retire(db, owner):
-    # crazy hack to import cyhy-sched, cyhy-ip, and sub-org-manage
+    # crazy hack to import cyhy-sched, cyhy-ip, cyhy-domain, and sub-org-manage
     import imp
 
     me = os.path.realpath(__file__)
     myDir = os.path.dirname(me)
     ch_sched = imp.load_source("ch_sched", os.path.join(myDir, "cyhy-sched"))
     ch_ip = imp.load_source("ch_ip", os.path.join(myDir, "cyhy-ip"))
+    ch_domain = imp.load_source("ch_domain", os.path.join(myDir, "cyhy-domain"))
     ch_suborg = imp.load_source("ch_suborg", os.path.join(myDir, "cyhy-suborg"))
 
     # Grab the request doc and recursively retire the children
@@ -194,6 +195,17 @@ def retire(db, owner):
         ch_ip.remove(db, owner, networks)
     else:
         print "Organization " + owner + " contains no networks"
+
+    # Remove hostnames, if they exist (#190).  After the networks, so that
+    # cyhy-domain only reports open tickets outside the organization's networks.
+    hostnames = requestDoc.get("hostnames", [])
+    if hostnames:
+        print "Removing the following hostnames from " + owner + ": " + ", ".join(
+            hostnames
+        )
+        ch_domain.remove(db, owner, list(hostnames))
+    else:
+        print "Organization " + owner + " contains no hostnames"
     # Delete tally document, if it exists
     tallyDoc = db.TallyDoc.get_by_owner(owner)
     if tallyDoc:
@@ -203,7 +215,9 @@ def retire(db, owner):
 
 
 def main():
-    args = docopt(__doc__, version="v0.0.1")
+    args = docopt(__doc__, version="v1.0.0")
+    # retire() prints agency names and hostnames, which may not be ASCII (#197).
+    util.utf8_stdout()
 
     config = Config(args["--section"])
     if config.config_created:
