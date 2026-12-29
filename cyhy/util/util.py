@@ -22,6 +22,7 @@ __all__ = [
     "SPECIAL_RANGES",
     "get_special_intersections",
     "get_special_ranges",
+    "utf8_stdout",
 ]
 
 # Standard Python Libraries
@@ -374,3 +375,28 @@ def get_special_ranges(ip):
         for description, special_set in SPECIAL_RANGES.items()
         if ip in special_set
     )
+
+
+class _Utf8Writer(object):
+    """Wraps a stream, encoding any unicode written to it as UTF-8."""
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+    def write(self, data):
+        if isinstance(data, unicode):
+            data = data.encode("utf-8")
+        self._stream.write(data)
+
+
+def utf8_stdout():
+    """Make sys.stdout write unicode as UTF-8, wherever it goes.
+
+    Python 2 encodes unicode written to a stdout that isn't a terminal as
+    ASCII, which fails for any other character (#197).
+    """
+    if not isinstance(sys.stdout, _Utf8Writer):
+        sys.stdout = _Utf8Writer(sys.stdout)
