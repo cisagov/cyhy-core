@@ -195,7 +195,7 @@ def positive_number(args, option, convert):
 
 
 def main():
-    args = docopt(__doc__, version="v1.0.6")
+    args = docopt(__doc__, version="v1.1.0")
     timeout = positive_number(args, "--timeout", float)
     workers = positive_number(args, "--workers", int)
 
