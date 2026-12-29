@@ -75,6 +75,27 @@ def has_intersections(db, nets, filename, owner):
         return True
 
 
+def has_owned_hostnames(db, hostnames, filename, owner):
+    """Report any of hostnames that CyHy entities other than owner already own."""
+    if not hostnames:
+        return False
+    owned = [
+        (r, sorted(set(r["hostnames"]) & set(hostnames)))
+        for r in db.RequestDoc.collection.find(
+            {"_id": {"$ne": owner}, "hostnames": {"$in": list(hostnames)}},
+            {"agency.name": True, "hostnames": True},
+        ).sort("_id", 1)
+    ]
+    if not owned:
+        return False
+    print "Cannot import %s\nSome hostnames already owned by other CyHy entities:" % filename
+    for request, names in owned:
+        print "%s (%s): %d" % (request["agency"]["name"], request["_id"], len(names))
+        for name in names:
+            print "\t%s" % name
+    return True
+
+
 def has_restricted_ips(nets):
     geo_loc_db = GeoLocDB()
     restricted_dict = defaultdict(lambda: IPSet())
@@ -133,6 +154,17 @@ def import_request(db, request, source, force=False, init_stage=None):
         request["init_stage"] = init_stage
     if has_intersections(db, nets, source, owner):
         return False
+    # Check and convert the hostnames as cyhy-domain does (#196), before
+    # comparing them with those other CyHy entities own.
+    hostnames, invalid_hostnames = util.parse_domains(request.get("hostnames", []))
+    if invalid_hostnames:
+        print "Cannot import %s\nSome hostnames are invalid:" % source
+        for hostname in sorted(invalid_hostnames):
+            print "\t%s" % hostname
+        return False
+    request["hostnames"] = sorted(hostnames)
+    if has_owned_hostnames(db, request["hostnames"], source, owner):
+        return False
     # Ahead of has_restricted_ips(), which would geolocate each of these addresses.
     if has_special_ips(nets, source):
         return False
@@ -190,7 +222,9 @@ def import_stdin(db, force, init_stage=None):
 
 
 def main():
-    args = docopt(__doc__, version="v1.0.2")
+    args = docopt(__doc__, version="v1.0.3")
+    # Invalid hostnames are printed as given, and may not be ASCII (#197).
+    util.utf8_stdout()
     db = database.db_from_config(args["--section"])
 
     if args["FILE"] != None:
