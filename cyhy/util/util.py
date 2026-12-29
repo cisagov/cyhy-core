@@ -292,8 +292,8 @@ def parse_domains(domains):
 
     Returns:
         valid_domains (set): A set of valid domain strings, converted to
-            lowercase for consistency.
-        invalid_domains (set): A set of invalid domain strings.
+            their lowercase IDNA (ASCII) form for consistency.
+        invalid_domains (set): A set of invalid domain strings, as given.
     """
     valid_domains = set()
     invalid_domains = set()
@@ -306,7 +306,11 @@ def parse_domains(domains):
         if not valid_domain(d):
             invalid_domains.add(d)
         else:
-            valid_domains.add(d.lower())
+            # valid_domain() checks the IDNA form, which drops invisible
+            # characters such as zero-width spaces, so store that form (#196).
+            if isinstance(d, str):
+                d = d.decode("utf-8")
+            valid_domains.add(d.encode("idna").lower())
     return valid_domains, invalid_domains
 
 
